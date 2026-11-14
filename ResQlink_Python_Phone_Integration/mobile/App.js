@@ -21,7 +21,8 @@ import {
   View,
 } from 'react-native';
 
-const API_BASE = 'https://highland-highest-bundle-diagnosis.trycloudflare.com';
+const API_BASE = 'https://back-nut-sensor-beds.trycloudflare.com';
+let AUTH_TOKEN = '';
 const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 const OSRM_URL = 'https://router.project-osrm.org';
@@ -53,9 +54,11 @@ const quickPrompts = [
 async function fetchJson(url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const headers = { ...(options.headers || {}) };
+  if (AUTH_TOKEN && String(url).startsWith(API_BASE)) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
 
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...options, headers, signal: controller.signal });
     if (!response.ok) {
       throw new Error(`Server responded with ${response.status}`);
     }
@@ -375,9 +378,33 @@ const INCIDENT_TYPES = [
   'Other',
 ];
 
+const PRIVACY_VERSION = 'v1-2026-11';
+const PRIVACY_SECTIONS = [
+  ['1. Who we are', 'ResQLink AI is an emergency reporting and response system built as an academic project together with the participating local government unit (LGU) and its disaster risk reduction and management office. This notice explains how your personal data is handled under the Data Privacy Act of 2012 (Republic Act No. 10173).'],
+  ['2. Personal data we collect', 'Account: full name, email address, phone number, home address and a hashed (scrambled) password.\nEmergency data: your GPS location and the time when you press SOS or send a report, the report type and description, and any photo you attach.\nChatbot: the messages you send to the assistant and, when you ask for nearby evacuation centers, your location.\nEmergency contacts that you choose to add.\nSystem records: logs of actions in the system, such as registrations and reports.'],
+  ['3. Why we collect it', 'To create and verify your account, including the one-time code sent to your email.\nTo receive, verify and respond to SOS alerts and incident reports.\nTo show verified hazards and evacuation information on the map.\nTo contact you or your emergency contacts when needed.\nTo keep records for accountability and to improve the system.'],
+  ['4. Legal basis', 'Your consent, which you give by ticking the box on the login or registration screen. Where it is necessary to protect life, health or safety in an emergency, data may also be processed as allowed by law.'],
+  ['5. Who can see your data', 'Authorized administrators of the participating LGU or disaster office can see your reports and SOS alerts for their area. Service providers that help run the system: Neon (database hosting), Cloudinary (photo storage), Google (AI chatbot and maps), OpenStreetMap (street address lookup from coordinates) and Gmail (verification emails). Your data is not sold.'],
+  ['6. How long we keep it', 'Account details are kept while your account is active. Reports and SOS alerts are kept as emergency records: administrators reject them instead of deleting them, and rejected reports are only hidden from public view. Retention period: [to be set with the LGU or project adviser].'],
+  ['7. How we protect it', 'Passwords are stored in hashed form, administrator access requires a token, and administrators only see records for their area. No system is completely secure, so please avoid putting very sensitive details in report descriptions.'],
+  ['8. Your rights', 'Under the Data Privacy Act you have the right to be informed, to access your data, to object, to rectify (correct) it, to erasure or blocking, to data portability, to claim damages and to file a complaint with the National Privacy Commission (privacy.gov.ph). To use these rights, contact the Data Protection Officer below.'],
+  ['9. Contact', 'Data Protection Officer: [name]\nEmail: [email]\nPhone: [phone number]'],
+  ['10. Cookies', 'The mobile app does not use cookies. The cookie policy for the ResQLink admin website is available on the website.'],
+];
+
 export default function App() {
   const [authMode, setAuthMode] = useState('login');
   const [currentUser, setCurrentUser] = useState(null);
+  const [authName, setAuthName] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
+  const [authAddress, setAuthAddress] = useState('');
+  const [authStep, setAuthStep] = useState('form');
+  const [otpCode, setOtpCode] = useState('');
+  const [authAgree, setAuthAgree] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
   const [hazards, setHazards] = useState([]);
   const [reports, setReports] = useState([]);
   const [reportsLoading, setReportsLoading] = useState(false);
@@ -938,7 +965,7 @@ export default function App() {
       }
       const res = await fetch(`${API_BASE}/api/reports/json`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(AUTH_TOKEN ? { Authorization: `Bearer ${AUTH_TOKEN}` } : {}) },
         body: JSON.stringify({
           type: submittedType,
           description: description.trim(),
@@ -1026,18 +1053,107 @@ export default function App() {
 
   const quickSend = (text) => askAssistant(text);
 
-  const doLogin = () => {
-    const email = 'guest@resqlink.app';
-    if (!email) {
-      Alert.alert('Missing email', 'Please enter your email.');
+    const doLogin = async () => {
+    const email = authEmail.trim().toLowerCase();
+    const isRegister = authMode === 'register';
+    if (!email || !authPassword) {
+      Alert.alert('Missing details', 'Please enter your email and password.');
       return;
     }
+      if (!authAgree) {
+      Alert.alert('Data Privacy', 'Please read and accept the Data Privacy Notice to continue.');
+      return;
+    }
+    if (isRegister && (!authName.trim() || !authPhone.trim() || !authAddress.trim())) {
+      Alert.alert('Missing details', 'Please enter your full name, phone number and home address.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/${isRegister ? 'register' : 'login'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isRegister
+          ? { full_name: authName.trim(), email, phone_number: authPhone.trim(), home_address: authAddress.trim(), privacy_accepted: true, password: authPassword }
+          : { email, password: authPassword }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check your details and try again.');
+      }
+        if (data.needs_otp) {
+        setOtpCode('');
+        setAuthStep('otp');
+        Alert.alert('Check your email', `We sent a 6-digit code to ${email}.`);
+        return;
+      }
 
-    setCurrentUser({ name: 'Guest User', email });
+      AUTH_TOKEN = data.token;
+      setAuthPassword('');
+      setCurrentUser({ id: data.user.id, name: data.user.name, email: data.user.email });
+    } catch (err) {
+      const msg = err.message === 'Network request failed' ? 'Cannot reach the server. Check your connection.' : err.message;
+      Alert.alert(isRegister ? 'Registration failed' : 'Login failed', msg);
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const continueAsGuest = () => {
+    AUTH_TOKEN = '';
     setCurrentUser({ name: 'Guest', email: 'guest@local' });
+  };
+
+  const logout = () => {
+    Alert.alert('Log out', 'Do you want to log out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log out', style: 'destructive', onPress: () => { AUTH_TOKEN = ''; setAuthPassword(''); setCurrentUser(null); } },
+    ]);
+  };
+
+    const verifyOtp = async () => {
+    if (otpCode.trim().length !== 6) {
+      Alert.alert('Enter the code', 'The code has 6 digits.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: authEmail.trim().toLowerCase(), code: otpCode.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not verify the code.');
+      }
+      AUTH_TOKEN = data.token;
+      setAuthPassword('');
+      setOtpCode('');
+      setAuthStep('form');
+      setCurrentUser({ id: data.user.id, name: data.user.name, email: data.user.email });
+    } catch (err) {
+      Alert.alert('Verification failed', err.message);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const resendOtp = async () => {
+    try {
+      const response = await fetch(`${API_BASE}/api/otp/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: authEmail.trim().toLowerCase() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not resend the code.');
+      }
+      Alert.alert('Code sent', 'Check your email for a new code.');
+    } catch (err) {
+      Alert.alert('Could not resend', err.message);
+    }
   };
 
   const toggleAuthMode = () => {
@@ -1045,6 +1161,53 @@ export default function App() {
   };
 
   const topStatusColor = status.startsWith('Connection failed') ? '#b91c1c' : '#0f766e';
+  if (!currentUser && authStep === 'otp') {
+    return (
+      <KeyboardAvoidingView
+        style={styles.loginScreen}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <StatusBar barStyle="dark-content" />
+          <Modal visible={privacyOpen} animationType="slide" onRequestClose={() => setPrivacyOpen(false)}>
+          <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: 48 }}>
+            <Text style={{ fontSize: 20, fontWeight: '700', color: '#1f2937', paddingHorizontal: 20 }}>Data Privacy Notice</Text>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
+              {PRIVACY_SECTIONS.map(([title, body]) => (
+                <View key={title} style={{ marginBottom: 14 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: '#1f2937', marginBottom: 4 }}>{title}</Text>
+                  <Text style={{ fontSize: 14, lineHeight: 20, color: '#475569' }}>{body}</Text>
+                </View>
+              ))}
+              <Text style={{ fontSize: 12, color: '#94a3b8' }}>{`Notice version ${PRIVACY_VERSION}`}</Text>
+            </ScrollView>
+            <TouchableOpacity style={[styles.submitButton, { margin: 20 }]} onPress={() => setPrivacyOpen(false)}>
+              <Text style={styles.submitButtonText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </Modal>
+        <View style={styles.loginWrap}>
+          <View style={styles.logoCircle}><Text style={styles.logoIcon}>✉️</Text></View>
+          <Text style={styles.loginTitle}>Verify your email</Text>
+          <Text style={styles.loginSub}>{`Enter the 6-digit code we sent to ${authEmail.trim()}`}</Text>
+
+          <View style={styles.fieldWrap}>
+            <Text style={styles.fieldLabel}>Verification code</Text>
+            <TextInput style={styles.fieldInput} placeholder="123456" keyboardType="number-pad" maxLength={6} value={otpCode} onChangeText={setOtpCode} />
+          </View>
+
+          <TouchableOpacity style={styles.submitButton} onPress={verifyOtp} disabled={authBusy}>
+            <Text style={styles.submitButtonText}>{authBusy ? 'Please wait…' : 'Verify'}</Text>
+          </TouchableOpacity>
+
+          <View style={styles.toggleRow}>
+            <TouchableOpacity onPress={resendOtp}><Text style={styles.toggleLink}>Resend code</Text></TouchableOpacity>
+            <Text style={styles.toggleText}>{'  •  '}</Text>
+            <TouchableOpacity onPress={() => setAuthStep('form')}><Text style={styles.toggleLink}>Back</Text></TouchableOpacity>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -1058,25 +1221,53 @@ export default function App() {
           <Text style={styles.loginTitle}>ResQLink AI</Text>
           <Text style={styles.loginSub}>Emergency help at your fingertips</Text>
 
-          {authMode === 'register' && (
+                    {authMode === 'register' && (
             <View style={styles.fieldWrap}>
               <Text style={styles.fieldLabel}>Full name</Text>
-              <TextInput style={styles.fieldInput} placeholder="Juan Dela Cruz" />
+              <TextInput style={styles.fieldInput} placeholder="Juan Dela Cruz" value={authName} onChangeText={setAuthName} />
+            </View>
+          )}
+
+          {authMode === 'register' && (
+            <View style={styles.fieldWrap}>
+              <Text style={styles.fieldLabel}>Phone number</Text>
+              <TextInput style={styles.fieldInput} placeholder="09123456789" keyboardType="phone-pad" value={authPhone} onChangeText={setAuthPhone} />
+            </View>
+          )}
+
+          {authMode === 'register' && (
+            <View style={styles.fieldWrap}>
+              <Text style={styles.fieldLabel}>Home address</Text>
+              <TextInput style={styles.fieldInput} placeholder="Street, Barangay, City" value={authAddress} onChangeText={setAuthAddress} />
             </View>
           )}
 
           <View style={styles.fieldWrap}>
             <Text style={styles.fieldLabel}>Email</Text>
-            <TextInput style={styles.fieldInput} placeholder="juan@example.com" keyboardType="email-address" />
+            <TextInput style={styles.fieldInput} placeholder="juan@example.com" keyboardType="email-address" autoCapitalize="none" value={authEmail} onChangeText={setAuthEmail} />
           </View>
 
           <View style={styles.fieldWrap}>
             <Text style={styles.fieldLabel}>Password</Text>
-            <TextInput style={styles.fieldInput} placeholder="••••••••" secureTextEntry />
+            <TextInput style={styles.fieldInput} placeholder="At least 6 characters" secureTextEntry value={authPassword} onChangeText={setAuthPassword} />
           </View>
 
-          <TouchableOpacity style={styles.submitButton} onPress={doLogin}>
-            <Text style={styles.submitButtonText}>{authMode === 'login' ? 'Log in' : 'Create account'}</Text>
+          <TouchableOpacity
+            style={{ flexDirection: 'row', alignItems: 'flex-start', marginVertical: 10 }}
+            onPress={() => setAuthAgree(!authAgree)}
+          >
+            <View style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 2, borderColor: '#ef4444', backgroundColor: authAgree ? '#ef4444' : '#fff', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
+              {authAgree && <Text style={{ color: '#fff', fontWeight: '700' }}>✓</Text>}
+            </View>
+            <Text style={{ flex: 1, fontSize: 13, color: '#475569' }}>
+              {'I have read and agree to the '}
+              <Text style={{ color: '#ef4444', fontWeight: '700' }} onPress={() => setPrivacyOpen(true)}>Data Privacy Notice</Text>
+              {' and consent to the processing of my personal data under the Data Privacy Act (RA 10173).'}
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity style={styles.submitButton} onPress={doLogin} disabled={authBusy}>
+            <Text style={styles.submitButtonText}>{authBusy ? 'Please wait…' : authMode === 'login' ? 'Log in' : 'Create account'}</Text>
           </TouchableOpacity>
 
           <View style={styles.toggleRow}>
@@ -1171,7 +1362,7 @@ export default function App() {
         <ScrollView style={styles.screen} contentContainerStyle={styles.fireScreen}>
           <View style={styles.fireHeader}>
             <View style={styles.locationPill}><Text style={styles.locationIcon}>📍</Text><Text style={styles.locationText}>{locationStatus}</Text></View>
-            <View style={styles.avatar}><Text style={styles.avatarText}>{currentUser?.name?.charAt(0) || 'G'}</Text></View>
+            <TouchableOpacity style={styles.avatar} onPress={logout}><Text style={styles.avatarText}>{currentUser?.name?.charAt(0) || 'G'}</Text></TouchableOpacity>
           </View>
 
           <Text style={styles.fireTitle}>{'Need SOS Emergency\nservice?'}</Text>
