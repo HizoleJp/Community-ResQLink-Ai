@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "ResQLink AI",
+    "slug": "resqlink-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.hizolejp.resqlink",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "VIBRATE"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.hizolejp.resqlink",
+      "supportsTablet": false
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ResQLink AI uses your location to send SOS alerts, show nearby evacuation centers and attach your position to reports."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ResQLink AI needs access to your photos so you can attach a picture to an incident report.",
+          "cameraPermission": "ResQLink AI needs your camera so you can take a photo for an incident report."
+        }
+      ]
+    ]
+  }
+}

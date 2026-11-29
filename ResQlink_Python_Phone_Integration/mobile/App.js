@@ -21,7 +21,7 @@ import {
   View,
 } from 'react-native';
 
-const API_BASE = 'https://back-nut-sensor-beds.trycloudflare.com';
+const API_BASE = 'https://community-resqlink-ai.onrender.com';
 let AUTH_TOKEN = '';
 const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
