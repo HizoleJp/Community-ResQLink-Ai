@@ -1,7 +1,11 @@
 from datetime import datetime, timezone
 import base64
 import binascii
+import hashlib, hmac, json, secrets, time
+import urllib.parse, urllib.request
 import difflib
+import smtplib
+from email.message import EmailMessage
 from contextlib import contextmanager
 import hashlib
 import hmac
@@ -703,25 +707,26 @@ def create_announcement(
     return {"item": announcement_json(row)}
 
 @app.get("/api/user/profile")
-def get_user_profile():
+def get_user_profile(authorization: Optional[str] = Header(default=None)):
     with pg_db() as con:
-        row = con.execute(
-            "SELECT full_name, phone_number FROM users WHERE email=%s LIMIT 1",
-            ("guest@example.com",),
-        ).fetchone()
+        ensure_address_columns(con)
+        uid = request_user_id(con, authorization)
+        row = con.execute("SELECT full_name, phone_number, home_address FROM users WHERE user_id=%s", (uid,)).fetchone()
     return {
         "full_name": row["full_name"] if row else "Guest User",
         "phone_number": row["phone_number"] if row else "09000000000",
-        "home_address": "Bacoor, Cavite",
+        "home_address": (row["home_address"] if row else None) or "Bacoor, Cavite",
     }
 
 @app.put("/api/user/profile")
-def update_user_profile(payload: UserProfilePayload):
+def update_user_profile(payload: UserProfilePayload, authorization: Optional[str] = Header(default=None)):
     with pg_db() as con:
-        pg_guest_user_id(con)  # makes sure the guest row exists
+        ensure_address_columns(con)
+        uid = request_user_id(con, authorization)
         con.execute(
-            "UPDATE users SET full_name=%s, phone_number=%s WHERE email=%s",
-            (payload.full_name.strip(), payload.phone_number or "09000000000", "guest@example.com"),
+            "UPDATE users SET full_name=%s, phone_number=%s, home_address=%s WHERE user_id=%s",
+            (payload.full_name.strip(), payload.phone_number or "09000000000",
+             (payload.home_address or "Bacoor, Cavite").strip(), uid),
         )
     return {"ok": True, "profile": {
         "full_name": payload.full_name.strip(),
@@ -730,17 +735,18 @@ def update_user_profile(payload: UserProfilePayload):
     }}
 
 @app.get("/api/emergency-contacts")
-def get_emergency_contacts():
+def get_emergency_contacts(authorization: Optional[str] = Header(default=None)):
     with pg_db() as con:
+        uid = request_user_id(con, authorization)
         rows = con.execute(
-            "SELECT * FROM emergency_contacts ORDER BY contact_id DESC LIMIT 10"
+            "SELECT * FROM emergency_contacts WHERE user_id=%s ORDER BY contact_id DESC LIMIT 10", (uid,)
         ).fetchall()
     return {"items": [contact_json(r) for r in rows]}
 
 @app.post("/api/emergency-contacts", status_code=201)
-def create_emergency_contact(payload: EmergencyContactPayload):
+def create_emergency_contact(payload: EmergencyContactPayload, authorization: Optional[str] = Header(default=None)):
     with pg_db() as con:
-        user_id = pg_guest_user_id(con)
+        user_id = request_user_id(con, authorization)
         row = con.execute(
             "INSERT INTO emergency_contacts(user_id,contact_name,contact_phone,relationship) "
             "VALUES(%s,%s,%s,%s) RETURNING *",
@@ -750,17 +756,15 @@ def create_emergency_contact(payload: EmergencyContactPayload):
     return {"item": contact_json(row)}
 
 @app.post("/api/sos/medical", status_code=201)
-def start_medical_sos(payload: SosCreate):
+def start_medical_sos(payload: SosCreate, authorization: Optional[str] = Header(default=None)):
     payload.label = payload.label or "Medical / Ambulance assistance"
-    if not payload.label:
-        payload.label = "Medical / Ambulance assistance"
-    return start_sos(payload)
+    return start_sos(payload, authorization)
 
 @app.get("/api/hazards")
 def get_hazards():
     with pg_db() as con:
         rows = con.execute(
-            "SELECT * FROM disaster_reports ORDER BY created_at DESC LIMIT 100"
+            "SELECT * FROM disaster_reports WHERE status <> 'rejected' ORDER BY created_at DESC LIMIT 100"
         ).fetchall()
     return {"items": [mysql_report_json(r) for r in rows]}
 
@@ -783,6 +787,7 @@ async def create_report(
     lat: float = Form(...),
     lng: float = Form(...),
     image: Optional[UploadFile] = File(default=None),
+    authorization: Optional[str] = Header(default=None),
 ):
     photo_url = None
     public_id = None
@@ -813,7 +818,7 @@ async def create_report(
     return {"item": mysql_report_json(row)}
 
 @app.post("/api/reports/json", status_code=201)
-def create_report_json(payload: ReportPayload):
+def create_report_json(payload: ReportPayload, authorization: Optional[str] = Header(default=None)):
     photo_url = None
     public_id = None
     if payload.image_base64:
@@ -862,7 +867,7 @@ def sos_status():
     }}
 
 @app.post("/api/sos", status_code=201)
-def start_sos(payload: SosCreate):
+def start_sos(payload: SosCreate, authorization: Optional[str] = Header(default=None)):
     with pg_db() as con:
         user_id = pg_guest_user_id(con)
         con.execute(
@@ -881,7 +886,7 @@ def start_sos(payload: SosCreate):
     }}
 
 @app.delete("/api/sos")
-def stop_sos():
+def stop_sos(authorization: Optional[str] = Header(default=None)):
     with pg_db() as con:
         user_id = pg_guest_user_id(con)
         con.execute(
@@ -904,16 +909,20 @@ def list_sos(page: int = 1, search: str = "", authorization: Optional[str] = Hea
         where += " AND (status ILIKE %s OR CAST(sos_id AS TEXT) = %s)"
         args += [f"%{search.strip()}%", search.strip()]
     with pg_db() as con:
+        ensure_address_columns(con)
         total = con.execute(f"SELECT COUNT(*) AS total FROM sos_alerts WHERE {where}", args).fetchone()["total"]
         rows = con.execute(
             f"SELECT * FROM sos_alerts WHERE {where} ORDER BY created_at DESC LIMIT 20 OFFSET %s",
             [*args, (page - 1) * 20],
         ).fetchall()
+        fill_addresses(con, "sos_alerts", "sos_id", rows)
+        names = user_names(con, [r["user_id"] for r in rows])
     return {
         "total": total,
         "page": page,
         "rows": [{
             "id": r["sos_id"], "status": r["status"],
+            "sent_by": names.get(r["user_id"], ""), "address": r.get("address") or "",
             "lat": float(r["latitude"]), "lng": float(r["longitude"]),
             "created_at": str(r["created_at"]),
         } for r in rows],
@@ -1075,6 +1084,288 @@ def analytics(authorization: Optional[str] = Header(default=None)):
         "reportsPerDay": [{"label": str(r["day"]), "total": r["total"]} for r in per_day],
         "sosByStatus": sos_list,
     }
+
+SESSION_SECRET = (os.getenv("SESSION_SECRET") or hashlib.sha256(DATABASE_URL.encode()).hexdigest()).encode()
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
+    return f"pbkdf2${salt}${digest}"
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, salt, digest = (stored or "").split("$")
+        test = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
+    except ValueError:
+        return False
+    return hmac.compare_digest(test, digest)
+
+def make_user_token(user_id: int) -> str:
+    body = base64.urlsafe_b64encode(json.dumps({"uid": user_id, "exp": int(time.time()) + 30 * 86400}).encode()).decode()
+    sig = hmac.new(SESSION_SECRET, body.encode(), hashlib.sha256).hexdigest()
+    return f"{body}.{sig}"
+
+def read_user_token(authorization):
+    if not isinstance(authorization, str) or not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        body, sig = authorization[7:].strip().rsplit(".", 1)
+        good = hmac.new(SESSION_SECRET, body.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good):
+            return None
+        data = json.loads(base64.urlsafe_b64decode(body.encode()))
+        return int(data["uid"]) if data["exp"] > time.time() else None
+    except Exception:
+        return None
+
+def request_user_id(con, authorization):
+    uid = read_user_token(authorization)
+    if uid and con.execute("SELECT 1 FROM users WHERE user_id=%s", (uid,)).fetchone():
+        return uid
+    return pg_guest_user_id(con)
+
+def user_names(con, ids):
+    ids = list({i for i in ids if i})
+    if not ids:
+        return {}
+    found = con.execute("SELECT user_id, full_name FROM users WHERE user_id = ANY(%s)", (ids,)).fetchall()
+    return {r["user_id"]: r["full_name"] for r in found}
+
+class RegisterPayload(BaseModel):
+    privacy_accepted: bool = False
+    full_name: str = Field(min_length=2, max_length=100)
+    email: str = Field(min_length=5, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    phone_number: str = Field(min_length=7, max_length=20)
+    password: str = Field(min_length=6, max_length=100)
+    home_address: str = Field(min_length=5, max_length=255)
+
+class LoginPayload(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+    password: str = Field(min_length=1, max_length=100)
+
+def user_json(r):
+    return {"id": r["user_id"], "name": r["full_name"], "email": r["email"],
+            "phone": r["phone_number"], "address": r.get("home_address") or ""}
+
+_LOGIN_TRIES = {}
+def too_many_logins(ip: str) -> bool:
+    now = time.time()
+    tries = [t for t in _LOGIN_TRIES.get(ip, []) if now - t < 300]
+    _LOGIN_TRIES[ip] = tries + [now]
+    return len(tries) >= 10
+
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").replace(" ", "")
+PRIVACY_VERSION = "v1-2026-11"
+
+def send_email(to: str, subject: str, body: str):
+    if not SMTP_USER or not SMTP_PASSWORD:
+        raise RuntimeError("Email is not configured.")
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"ResQLink AI <{SMTP_USER}>"
+    msg["To"] = to
+    msg.set_content(body)
+    with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
+        server.starttls()
+        server.login(SMTP_USER, SMTP_PASSWORD)
+        server.send_message(msg)
+
+_OTP_READY = False
+def ensure_otp_tables(con):
+    global _OTP_READY
+    if _OTP_READY:
+        return
+    con.execute("""CREATE TABLE IF NOT EXISTS email_otps(
+        email TEXT PRIMARY KEY,
+        code_hash TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        attempts INT NOT NULL DEFAULT 0,
+        sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    con.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN")
+    con.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_consent_at TIMESTAMPTZ")
+    con.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_notice_version TEXT")
+    _OTP_READY = True
+
+def otp_hash(email: str, code: str) -> str:
+    return hmac.new(SESSION_SECRET, f"{email}:{code}".encode(), hashlib.sha256).hexdigest()
+
+def send_otp(con, email: str):
+    ensure_otp_tables(con)
+    row = con.execute(
+        "SELECT sent_at > NOW() - INTERVAL '60 seconds' AS recent FROM email_otps WHERE email=%s", (email,)
+    ).fetchone()
+    if row and row["recent"]:
+        raise HTTPException(429, "Please wait a minute before asking for a new code.")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    con.execute(
+        "INSERT INTO email_otps(email, code_hash, expires_at, attempts, sent_at) "
+        "VALUES(%s,%s,NOW() + INTERVAL '10 minutes',0,NOW()) "
+        "ON CONFLICT (email) DO UPDATE SET code_hash=EXCLUDED.code_hash, "
+        "expires_at=EXCLUDED.expires_at, attempts=0, sent_at=NOW()",
+        (email, otp_hash(email, code)),
+    )
+    try:
+        send_email(
+            email,
+            "Your ResQLink AI verification code",
+            f"Your ResQLink AI verification code is {code}.\n"
+            "It expires in 10 minutes. If you did not request this, you can ignore this email.",
+        )
+    except Exception:
+        raise HTTPException(503, "Could not send the verification email. Check the email settings on the server.")
+
+class OtpVerifyPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=120)
+    code: str = Field(min_length=6, max_length=6)
+
+class OtpResendPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=120)
+
+@app.post("/api/register", status_code=201)
+def register(payload: RegisterPayload):
+    if not payload.privacy_accepted:
+        raise HTTPException(400, "You must accept the Data Privacy Notice to register.")
+    email = payload.email.strip().lower()
+    with pg_db() as con:
+        ensure_address_columns(con)
+        ensure_otp_tables(con)
+        existing = con.execute(
+            "SELECT user_id, email_verified FROM users WHERE LOWER(email)=%s", (email,)
+        ).fetchone()
+        if existing and existing["email_verified"] is not False:
+            raise HTTPException(409, "That email is already registered.")
+        if existing:  # an earlier sign-up was never confirmed, so let the person try again
+            con.execute(
+                "UPDATE users SET full_name=%s, phone_number=%s, home_address=%s, password_hash=%s WHERE user_id=%s",
+                (payload.full_name.strip(), payload.phone_number.strip(), payload.home_address.strip(),
+                 hash_password(payload.password), existing["user_id"]),
+            )
+        else:
+            con.execute(
+                "INSERT INTO users(full_name,email,phone_number,home_address,password_hash,role,email_verified) "
+                "VALUES(%s,%s,%s,%s,%s,'user',FALSE)",
+                (payload.full_name.strip(), email, payload.phone_number.strip(),
+                 payload.home_address.strip(), hash_password(payload.password)),
+            )
+            con.execute(
+            "UPDATE users SET privacy_consent_at=NOW(), privacy_notice_version=%s WHERE LOWER(email)=%s",
+            (PRIVACY_VERSION, email),
+        )
+        send_otp(con, email)  # if the email fails, everything above is rolled back
+    return {"needs_otp": True, "email": email}
+
+@app.post("/api/otp/verify")
+def verify_otp(payload: OtpVerifyPayload):
+    email = payload.email.strip().lower()
+    with pg_db() as con:
+        ensure_otp_tables(con)
+        row = con.execute(
+            "SELECT code_hash, attempts, expires_at > NOW() AS valid FROM email_otps WHERE email=%s", (email,)
+        ).fetchone()
+        if not row or not row["valid"]:
+            raise HTTPException(400, "That code has expired. Request a new one.")
+        if row["attempts"] >= 5:
+            raise HTTPException(429, "Too many wrong tries. Request a new code.")
+        ok = hmac.compare_digest(row["code_hash"], otp_hash(email, payload.code.strip()))
+        user = None
+        if ok:
+            con.execute("DELETE FROM email_otps WHERE email=%s", (email,))
+            user = con.execute(
+                "UPDATE users SET email_verified=TRUE WHERE LOWER(email)=%s RETURNING *", (email,)
+            ).fetchone()
+        else:
+            con.execute("UPDATE email_otps SET attempts = attempts + 1 WHERE email=%s", (email,))
+    if not ok:
+        raise HTTPException(400, "Wrong code. Please try again.")
+    if not user:
+        raise HTTPException(404, "Account not found.")
+    log_event(f"User verified email (id {user['user_id']})")
+    return {"token": make_user_token(user["user_id"]), "user": user_json(user)}
+
+@app.post("/api/otp/resend")
+def resend_otp(payload: OtpResendPayload):
+    email = payload.email.strip().lower()
+    with pg_db() as con:
+        ensure_otp_tables(con)
+        pending = con.execute(
+            "SELECT 1 FROM users WHERE LOWER(email)=%s AND email_verified IS FALSE", (email,)
+        ).fetchone()
+        if not pending:
+            raise HTTPException(404, "No pending sign-up for that email.")
+        send_otp(con, email)
+    return {"ok": True}
+
+@app.post("/api/login")
+def login(payload: LoginPayload, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    if too_many_logins(ip):
+        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    email = payload.email.strip().lower()
+    with pg_db() as con:
+        row = con.execute("SELECT * FROM users WHERE LOWER(email)=%s", (email,)).fetchone()
+        if not row or not verify_password(payload.password, row["password_hash"]):
+            raise HTTPException(401, "Wrong email or password.")
+        if row.get("email_verified") is False:
+            send_otp(con, email)
+            return {"needs_otp": True, "email": email}
+    return {"token": make_user_token(row["user_id"]), "user": user_json(row)}
+
+_ADDR_READY = False
+def ensure_address_columns(con):
+    global _ADDR_READY
+    if _ADDR_READY:
+        return
+    con.execute("ALTER TABLE sos_alerts ADD COLUMN IF NOT EXISTS address TEXT")
+    con.execute("ALTER TABLE disaster_reports ADD COLUMN IF NOT EXISTS address TEXT")
+    con.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS home_address TEXT")
+    _ADDR_READY = True
+
+def reverse_geocode(lat: float, lng: float) -> str:
+    try:
+        url = "https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
+            {"format": "jsonv2", "lat": lat, "lon": lng, "zoom": 18, "accept-language": "en"})
+        req = urllib.request.Request(url, headers={"User-Agent": "ResQLink-Thesis/1.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return (json.loads(resp.read()).get("display_name") or "")[:300]
+    except Exception:
+        return ""
+
+_GEO_FAIL = {}
+def fill_addresses(con, table, id_col, rows, limit=3):
+    done = 0
+    for r in rows:
+        key = (table, r[id_col])
+        if r.get("address") or done >= limit or time.time() - _GEO_FAIL.get(key, 0) < 300:
+            continue
+        if done:
+            time.sleep(1)  # the free lookup service allows about 1 request per second
+        done += 1
+        text = reverse_geocode(float(r["latitude"]), float(r["longitude"]))
+        if text:
+            con.execute(f"UPDATE {table} SET address=%s WHERE {id_col}=%s", (text, r[id_col]))
+            r["address"] = text
+        else:
+            _GEO_FAIL[key] = time.time()
+
+@app.get("/api/residents")
+def list_residents(page: int = 1, search: str = "", authorization: Optional[str] = Header(default=None)):
+    require_admin(authorization)
+    page = max(page, 1)
+    where, args = "role <> 'guest'", []
+    if search.strip():
+        where += " AND (full_name ILIKE %s OR email ILIKE %s OR phone_number ILIKE %s)"
+        args = [f"%{search.strip()}%"] * 3
+    with pg_db() as con:
+        total = con.execute(f"SELECT COUNT(*) AS total FROM users WHERE {where}", args).fetchone()["total"]
+        rows = con.execute(
+            f"SELECT * FROM users WHERE {where} ORDER BY user_id DESC LIMIT 20 OFFSET %s",
+            [*args, (page - 1) * 20],
+        ).fetchall()
+    return {"total": total, "page": page, "rows": [{
+        "id": r["user_id"], "name": r["full_name"], "email": r["email"], "phone": r["phone_number"], "address": r.get("home_address") or "",
+        "role": r["role"], "created_at": str(r.get("created_at") or "")[:19],
+    } for r in rows]}
 
 @app.post("/api/chat")
 def chat(payload: ChatPayload, request: Request):
@@ -1299,18 +1590,22 @@ def verify_hazard(hazard_id: int, authorization: Optional[str] = Header(default=
         ).fetchone()
     return {"item": mysql_report_json(row)}
 
-@app.delete("/api/admin/hazards/{hazard_id}")
-def delete_hazard(hazard_id: int, authorization: Optional[str] = Header(default=None)):
+@app.put("/api/admin/hazards/{hazard_id}/reject")
+def reject_hazard(hazard_id: int, authorization: Optional[str] = Header(default=None)):
     principal = require_admin(authorization)
     scope, params = report_scope(principal)
     with pg_db() as con:
         cur = con.execute(
-            f"DELETE FROM disaster_reports WHERE report_id=%s AND {scope}",
+            f"UPDATE disaster_reports SET status='rejected' WHERE report_id=%s AND {scope}",
             (hazard_id, *params),
         )
         if cur.rowcount == 0:
             raise HTTPException(404, "Incident report not found.")
-    return {"deleted": True, "id": str(hazard_id)}
+        row = con.execute(
+            "SELECT * FROM disaster_reports WHERE report_id=%s", (hazard_id,)
+        ).fetchone()
+    log_event(f"Incident report #{hazard_id} rejected")
+    return {"item": mysql_report_json(row)}
 
 @app.post("/api/admin/sos/clear")
 def clear_sos(authorization: Optional[str] = Header(default=None)):

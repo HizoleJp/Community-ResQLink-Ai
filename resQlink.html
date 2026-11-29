@@ -23,6 +23,7 @@
     <h1>ResQLink AI</h1>
     <p>CDRRMO / LGU Administration Portal</p>
     <label>Admin API token<input id="adminToken" type="password" autocomplete="current-password" required></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;font-weight:400"><input id="privacyAgree" type="checkbox" required style="width:auto;margin-top:3px"><span>I have read and agree to the <a href="#" data-policy="privacy">Data Privacy Notice</a> and the <a href="#" data-policy="cookies">Cookie Policy</a>.</span></label>
     <button type="submit">Connect to dashboard</button>
     <div id="loginError" class="error"></div>
     <small>Enter the token assigned to your admin account.</small>
@@ -30,9 +31,9 @@
 </div>
 <div id="app" class="layout hidden">
   <aside class="sidebar">
-    <div class="brand"><div class="brand-logo">✚</div><div><b>CommunityLink<br>ResQLink AI</b><small>ADMIN PANEL</small></div></div>
+    <div class="brand"><div class="brand-logo">✚</div><div><b>CommunityLink<br>ResQLink</b><small>ADMIN PANEL</small></div></div>
     <nav id="nav"></nav>
-    <div class="side-bottom">Cavite Emergency Operations<br><small>Prototype admin portal</small></div>
+      <div class="side-bottom">Cavite Emergency Operations<br><small>Prototype admin portal</small><br><small><a href="#" data-policy="privacy" style="color:#9cc2ff">Data Privacy</a> · <a href="#" data-policy="cookies" style="color:#9cc2ff">Cookie Policy</a></small></div>
   </aside>
   <main>
     <header class="topbar">
@@ -48,6 +49,49 @@
 </div>
 <dialog id="editor"><form id="editorForm"><div class="dialog-head"><h2 id="editorTitle">Add record</h2><button type="button" id="closeEditor" class="outline">✕</button></div><div id="editorFields"></div><div class="dialog-actions"><button type="button" id="cancelEditor" class="outline">Cancel</button><button type="submit" class="primary">Save</button></div></form></dialog>
 <dialog id="tokenDialog"><div class="dialog-head"><h2>New admin token</h2><button type="button" id="closeTokenDialog" class="outline">✕</button></div><p>Copy this token and give it to the new administrator. It will only be shown once.</p><input id="createdAdminToken" type="text" readonly style="width:100%;padding:11px;border:1px solid #d6e1ec;border-radius:6px"><div class="dialog-actions"><button type="button" id="copyAdminToken" class="outline">Copy token</button><button type="button" id="doneTokenDialog" class="primary">Done</button></div></dialog>
+<dialog id="privacyDialog" style="max-width:640px;width:92%;border:0;border-radius:12px;padding:22px;color:#162b43">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">Data Privacy Notice</h2><button type="button" class="outline" data-close="privacyDialog">✕</button></div>
+  <div style="max-height:65vh;overflow:auto;font-size:14px;line-height:1.55">
+    <p>ResQLink AI is an emergency reporting and response system built as an academic project together with the participating local government unit (LGU) and its disaster risk reduction and management office. This notice explains how personal data is handled under the Data Privacy Act of 2012 (Republic Act No. 10173).</p>
+    <h3>1. Personal data we collect</h3>
+    <ul><li>Resident accounts: full name, email address, phone number, home address and a hashed password.</li><li>Emergency data: GPS location and time of each SOS alert or report, the report type and description, and any photo attached.</li><li>Chatbot messages and emergency contacts added by residents.</li><li>Administrators: name, organization and a record of actions taken in this portal.</li></ul>
+    <h3>2. Why we collect it</h3>
+    <p>To create and verify accounts, to receive, verify and respond to SOS alerts and incident reports, to show verified hazards and evacuation information, to contact residents or their emergency contacts when needed, and to keep records for accountability.</p>
+    <h3>3. Legal basis</h3>
+    <p>The consent of the resident, given when registering or logging in. Where it is necessary to protect life, health or safety in an emergency, data may also be processed as allowed by law.</p>
+    <h3>4. Who can see the data</h3>
+    <p>Authorized administrators, limited to their area, may view reports and SOS alerts. Service providers that help run the system: Neon (database hosting), Cloudinary (photo storage), Google (AI chatbot and maps), OpenStreetMap (address lookup) and Gmail (verification emails). Data is not sold. Administrators must use resident data only for emergency response and official duties.</p>
+    <h3>5. Retention</h3>
+    <p>Account details are kept while the account is active. Reports and SOS alerts are kept as emergency records: they are rejected, not deleted, and rejected reports are only hidden from public view. Retention period: [to be set with the LGU or project adviser].</p>
+    <h3>6. Security</h3>
+    <p>Passwords are stored hashed, access requires a token, and administrators only see records for their area. No system is completely secure.</p>
+    <h3>7. Rights of data subjects</h3>
+    <p>Under the Data Privacy Act, residents have the right to be informed, to access, to object, to rectify, to erasure or blocking, to data portability, to claim damages and to file a complaint with the National Privacy Commission (privacy.gov.ph).</p>
+    <h3>8. Contact</h3>
+    <p>Data Protection Officer: [name] · [email] · [phone number]</p>
+    <p style="font-size:12px;color:#64748b">Notice version v1-2026-11</p>
+  </div>
+</dialog>
+<dialog id="cookiesDialog" style="max-width:640px;width:92%;border:0;border-radius:12px;padding:22px;color:#162b43">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">Cookie Policy</h2><button type="button" class="outline" data-close="cookiesDialog">✕</button></div>
+  <div style="max-height:65vh;overflow:auto;font-size:14px;line-height:1.55">
+    <h3>What are cookies?</h3>
+    <p>Cookies are small files that websites save in your browser. Similar technologies, such as local storage, work in the same way.</p>
+    <h3>What this portal uses</h3>
+    <ul><li>No advertising, tracking or analytics cookies.</li><li>Your admin token is kept only in the memory of this page while you are logged in. It is cleared when you log out or close the page.</li><li>One small setting is saved in your browser (local storage) to remember that you have seen the cookie notice.</li></ul>
+    <h3>Third-party content</h3>
+    <p>Maps in this portal are embedded from Google Maps. Google may set its own cookies and collect data under its own privacy policy. We do not control these cookies.</p>
+    <h3>Managing cookies</h3>
+    <p>You can block or delete cookies in your browser settings. Blocking third-party cookies may stop the embedded maps from working properly.</p>
+    <h3>Contact</h3>
+    <p>Questions about this policy can be sent to the Data Protection Officer: [name] · [email].</p>
+    <p style="font-size:12px;color:#64748b">Policy version v1-2026-11 · Governed by the Data Privacy Act of 2012 (RA 10173)</p>
+  </div>
+</dialog>
+<div id="cookieBanner" style="display:none;position:fixed;left:16px;right:16px;bottom:16px;z-index:50;background:#0f2742;color:#fff;padding:14px 18px;border-radius:10px;align-items:center;gap:14px;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,.3)">
+  <span style="flex:1;min-width:240px;font-size:14px">This portal uses only essential storage and no advertising or tracking cookies. Embedded Google Maps may set its own cookies. <a href="#" data-policy="cookies" style="color:#9cc2ff">Read the Cookie Policy</a></span>
+  <button type="button" id="cookieAccept" class="primary">Accept</button>
+</div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -69,6 +113,7 @@ const modules = [
   ['dashboard', '⌂', 'Dashboard', 'Real-time overview of disaster reports, SOS alerts, and community status'],
   ['reports', '▤', 'Disaster Reports', 'Review, verify, and manage community-submitted disaster reports'],
   ['users', '♙', 'Users', 'Manage administrator accounts and dashboard access'],
+  ['residents', '♙', 'Registered Users', 'View residents who registered in the mobile app'],
   ['centers', '⌂', 'Evacuation & Routes', 'Publish open evacuation centers with exact GPS coordinates for the mobile map'],
   ['sos', '⚠', 'SOS Alerts', 'Monitor and respond to emergency SOS requests'],
   ['announcements', '◀', 'Announcements', 'Create and manage public announcements'],
@@ -80,8 +125,9 @@ const modules = [
 const fields = { users: ['name','organization','organization_name'], centers: ['name','address','latitude','longitude','capacity','occupancy','status'], announcements: ['title','message','level','audience'], services: ['title','category','content','status'], faqs: ['question','answer','category','status'] };
 const columns = {
   users: ['id', 'name', 'organization_label', 'active', 'created_at'],
-  reports: ['id', 'incident_type', 'description', 'photo', 'lat', 'lng', 'status', 'created_at'],
-    sos: ['id', 'status', 'lat', 'lng', 'created_at'],
+  residents: ['id', 'name', 'email', 'phone', 'address', 'consent', 'role', 'created_at'],
+  reports: ['id', 'incident_type', 'reporter', 'description', 'photo', 'address', 'lat', 'lng', 'status', 'created_at'],
+  sos: ['id', 'status', 'sent_by', 'address', 'lat', 'lng', 'created_at'],
   centers: ['id', 'name', 'address', 'latitude', 'longitude', 'capacity', 'occupancy', 'status'],
   announcements: ['id', 'title', 'message', 'level', 'audience', 'created_at'],
   services: ['id', 'title', 'category', 'status', 'updated_at'],
@@ -131,6 +177,8 @@ function reportRow(report) {
     photo: report.photo_url,
     lat: report.lat,
     lng: report.lng,
+    address: report.address || '',
+    reporter: report.reporter || '',
     status: rawStatus.includes('pending') ? 'pending' : rawStatus.includes('verified') ? 'verified' : rawStatus,
     created_at: report.time
   };
@@ -148,7 +196,7 @@ function table(items, keys, actions = true) {
 }
 function buttons(r) {
   if (current === 'users') return `<button class="action ${r.active ? 'danger' : 'good'}" data-action="${r.active ? 'restrict' : 'enable'}" data-id="${r.id}">${r.active ? 'Restrict' : 'Enable'}</button><button class="action danger" data-action="delete-account" data-id="${r.id}">Delete</button>`;
-  if (current === 'reports') return `${r.status === 'pending' ? `<button class="action good" data-action="verify" data-id="${r.id}">Verify</button>` : ''}<button class="action danger" data-action="delete" data-id="${r.id}">Delete</button>`;
+  if (current === 'reports') return `${r.status !== 'verified' ? `<button class="action good" data-action="verify" data-id="${r.id}">Verify</button>` : ''}${r.status !== 'rejected' ? `<button class="action danger" data-action="reject" data-id="${r.id}">Reject</button>` : ''}`;
   if (current === 'sos') return `<button class="action" data-action="responding" data-id="${r.id}">Responding</button><button class="action good" data-action="resolved" data-id="${r.id}">Resolve</button>`;
   return `<button class="action" data-action="edit" data-id="${r.id}">Edit</button><button class="action danger" data-action="delete" data-id="${r.id}">Delete</button>`;
 }
@@ -209,8 +257,9 @@ function showSosOnMap(r) {
   const query = `${r.lat},${r.lng}`;
   if (frame.dataset.q !== query) { frame.src = googleMapEmbedUrl(query, 17); frame.dataset.q = query; }
   $('#sosOpenMap').href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
-  $('#sosMapStatus').textContent = `SOS #${r.id} (${r.status}) at ${Number(r.lat).toFixed(5)}, ${Number(r.lng).toFixed(5)} · sent ${sosTime(r.created_at)}`;
+    $('#sosMapStatus').textContent = `SOS #${r.id} (${r.status}) from ${r.sent_by || 'unknown'} · ${r.address || `${Number(r.lat).toFixed(5)}, ${Number(r.lng).toFixed(5)}`} · sent ${sosTime(r.created_at)}`;
 }
+
 function renderSosMap(list) {
   const sel = $('#sosSelect');
   if (!sel) return;
@@ -323,6 +372,15 @@ async function load() {
     if (current === 'settings') {
       $('#mainContent').innerHTML = `<section class="panel"><h3>System Settings</h3><form id="settingsForm" style="max-width:500px;display:flex;flex-direction:column;gap:15px;margin-top:15px;"><label>System Name <input type="text" name="system_name" value="ResQLink AI" style="width:100%"></label><label>Emergency Hotline <input type="text" name="hotline" value="911 / (046) 471-1111" style="width:100%"></label><button type="submit" class="primary">Save Settings</button></form></section>`;
       $('#settingsForm').onsubmit = e => { e.preventDefault(); toast('Settings saved successfully!'); };
+      return;
+    }
+    if (current === 'residents') {
+      const q = new URLSearchParams({ page, search: $('#search').value });
+      const d = await api(`/api/residents?${q}`);
+      rows = d.rows || [];
+      $('#mainContent').innerHTML = `<section class="panel"><div class="toolbar"><b>${d.total || 0} registered users</b><span class="muted">Page ${d.page || 1} • 20 records per page</span></div>${table(rows, columns.residents, false)}<div class="pagination"><button class="outline" id="prev" ${page === 1 ? 'disabled' : ''}>← Previous</button><button class="outline" id="next" ${!d.total || page * 20 >= d.total ? 'disabled' : ''}>Next →</button></div></section>`;
+      $('#prev').onclick = () => { page--; load(); };
+      $('#next').onclick = () => { page++; load(); };
       return;
     }
 
@@ -494,6 +552,18 @@ $('#loginForm').onsubmit = async e => {
   }
 };
 $('#logout').onclick = () => { clearInterval(refreshTimer); clearInterval(sosTimer); adminToken = ''; $('#adminToken').value = ''; showLogin(); };
+document.querySelectorAll('[data-policy]').forEach(a => a.onclick = e => { e.preventDefault(); $('#' + a.dataset.policy + 'Dialog').showModal(); });
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => $('#' + b.dataset.close).close());
+(function cookieNotice() {
+  const banner = $('#cookieBanner');
+  let seen = false;
+  try { seen = !!localStorage.getItem('resqlink_cookie_notice'); } catch (e) {}
+  if (!seen) banner.style.display = 'flex';
+  $('#cookieAccept').onclick = () => {
+    try { localStorage.setItem('resqlink_cookie_notice', 'accepted'); } catch (e) {}
+    banner.style.display = 'none';
+  };
+})();
 </script>
 </body>
 </html>
