@@ -8,10 +8,13 @@
     "android": {
       "package": "com.hizolejp.resqlink",
       "permissions": [
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION",
-        "CAMERA",
-        "VIBRATE"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.VIBRATE",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "ios": {
@@ -32,6 +35,11 @@
           "cameraPermission": "ResQLink AI needs your camera so you can take a photo for an incident report."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ce237b61-f63c-44dd-98a4-6ecb84a383ba"
+      }
+    }
   }
 }
